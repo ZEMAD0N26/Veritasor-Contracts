@@ -846,3 +846,66 @@ fn discount_stacking_no_underflow() {
         "Fee with near-max discounts should be between 0 and base_fee, got {}", fee3);
     assert_eq!(fee3, 1i128);
 }
+
+#[test]
+fn test_single_bracket_volume_configuration_boundaries() {
+    // Single bracket threshold = 10, discount = 2,000 bps (20% off)
+    let t = setup_with_fees(1_000_000);
+    let thresholds = vec![&t.env, 10u64];
+    let discounts = vec![&t.env, 2_000u32];
+    t.client.set_volume_brackets(&thresholds, &discounts);
+
+    let business = Address::generate(&t.env);
+    mint(&t.env, &t.token_addr, &business, 100_000_000);
+
+    // Volume 0 (count = 0 < 10)
+    assert_eq!(t.client.get_business_count(&business), 0);
+    assert_eq!(t.client.get_volume_discount(&business), 0);
+    assert_eq!(t.client.get_fee_quote(&business), 1_000_000);
+
+    // Submit attestations up to threshold - 1 (count = 9)
+    for i in 1..=9 {
+        submit(&t.client, &t.env, &business, i);
+    }
+    // Volume threshold - 1 (count = 9 < 10)
+    assert_eq!(t.client.get_business_count(&business), 9);
+    assert_eq!(t.client.get_volume_discount(&business), 0);
+    assert_eq!(t.client.get_fee_quote(&business), 1_000_000);
+
+    // Submit attestation to reach threshold (count = 10)
+    submit(&t.client, &t.env, &business, 10);
+    // Volume threshold (count = 10 >= 10)
+    assert_eq!(t.client.get_business_count(&business), 10);
+    assert_eq!(t.client.get_volume_discount(&business), 2_000);
+    assert_eq!(t.client.get_fee_quote(&business), 800_000);
+
+    // Submit attestation beyond threshold (count = 11)
+    submit(&t.client, &t.env, &business, 11);
+    // Volume threshold + 1 (count = 11 > 10)
+    assert_eq!(t.client.get_business_count(&business), 11);
+    assert_eq!(t.client.get_volume_discount(&business), 2_000);
+    assert_eq!(t.client.get_fee_quote(&business), 800_000);
+}
+
+#[test]
+fn test_single_bracket_volume_configuration_zero_threshold() {
+    // Edge case: single bracket with threshold 0, discount = 1,500 bps (15% off)
+    let t = setup_with_fees(1_000_000);
+    let thresholds = vec![&t.env, 0u64];
+    let discounts = vec![&t.env, 1_500u32];
+    t.client.set_volume_brackets(&thresholds, &discounts);
+
+    let business = Address::generate(&t.env);
+    mint(&t.env, &t.token_addr, &business, 100_000_000);
+
+    // Volume 0 (count = 0 >= 0): discount applies immediately to initial attestation
+    assert_eq!(t.client.get_business_count(&business), 0);
+    assert_eq!(t.client.get_volume_discount(&business), 1_500);
+    assert_eq!(t.client.get_fee_quote(&business), 850_000);
+
+    // Volume threshold + 1 (count = 1 >= 0)
+    submit(&t.client, &t.env, &business, 1);
+    assert_eq!(t.client.get_business_count(&business), 1);
+    assert_eq!(t.client.get_volume_discount(&business), 1_500);
+    assert_eq!(t.client.get_fee_quote(&business), 850_000);
+}

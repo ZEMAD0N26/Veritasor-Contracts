@@ -461,6 +461,10 @@ pub fn set_volume_brackets(env: &Env, thresholds: &Vec<u64>, discounts: &Vec<u32
 /// Determine volume discount (bps) for the given cumulative attestation count.
 ///
 /// Scans brackets from highest to lowest; the first threshold ≤ `count` wins.
+/// Supports single-bracket configurations cleanly: any volume below the single
+/// threshold receives 0 bps discount, while volume at or above threshold receives
+/// the sole bracket's discount. A single bracket with threshold zero applies the
+/// discount across all volumes starting from zero.
 pub fn volume_discount_for_count(env: &Env, count: u64) -> u32 {
     let thresholds = get_volume_thresholds(env);
     let discounts = get_volume_discounts_vec(env);
